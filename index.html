@@ -431,7 +431,7 @@ const DATA = {
     { d: "2026-11-15", a: "buhrinov-m", b: "yeremenko", sa: 3, sb: 1, tid: "t2", t: O }
   ]
 };
-const BUILD = "2026-11-25.1"; /* змінюйте при кожному оновленні: видно внизу головної, щоб розрізняти версії на різних пристроях */
+const BUILD = "2026-11-29.1"; /* змінюйте при кожному оновленні: видно внизу головної, щоб розрізняти версії на різних пристроях */
 const START = 200, K = 32; /* START — стартовий рейтинг, K — наскільки сильно рейтинг змінюється після матчу */
 /* Вклад зустрічі та вага гравця — за українською рейтинговою системою (рахуються окремо, на рейтинг Elo не впливають).
    R0 — внутрішній стартовий рейтинг української шкали для першого турніру клубу, VCAP — максимум ваги за турнір, BCAP — максимум ваги у формулі. */
@@ -996,6 +996,39 @@ function admStart() {
   <button class="chip" data-act="newp" type="button">+ Додати гравця</button>
   <p style="margin-top:1.2rem"><button class="btn" data-act="start" type="button" style="border:0;cursor:pointer;font:inherit;font-weight:700">Почати турнір</button></p>`;
 }
+const endTm = (u, key) => { u.tm = u.tm || {}; if (u.tm[key] && u.tm[key][0] && !u.tm[key][1]) u.tm[key][1] = nowS(); };
+function syncCarry(c, A, B, x, y) {
+  c.groups.forEach(g => {
+    if (!g.stage || !g.carry) return;
+    const i = g.draw.indexOf(A) + 1, j = g.draw.indexOf(B) + 1;
+    if (!i || !j) return;
+    const key = Math.min(i, j) + "-" + Math.max(i, j);
+    if (g.carry[key]) g.carry[key] = i < j ? x + ":" + y : y + ":" + x;
+  });
+}
+function admFind(it, A, B) { /* усі зустрічі двох гравців у турнірі: групи, сітка, сітки за місцями */
+  const out = [];
+  it.groups.forEach((g, gi) => {
+    const i = g.draw.indexOf(A) + 1, j = g.draw.indexOf(B) + 1;
+    if (!i || !j) return;
+    const key = Math.min(i, j) + "-" + Math.max(i, j);
+    if ((g.carry || {})[key] && !(g.res || {})[key]) return;
+    out.push({ label: g.name, apply: (c, x, y) => { const gg = c.groups[gi]; gg.res = gg.res || {}; gg.res[key] = i < j ? x + ":" + y : y + ":" + x; endTm(gg, key); if (!gg.stage) syncCarry(c, A, B, x, y); } });
+  });
+  const mine = x => !x.bye && x.a && x.b && ((x.a === A && x.b === B) || (x.a === B && x.b === A));
+  if (it.br) { const m = brModel(it.br); [...m.rounds.flat(), ...(m.third ? [m.third] : [])].filter(mine).forEach(x => out.push({ label: it.br.name, apply: (c, p, q) => { c.br.res = c.br.res || {}; c.br.res[x.key] = x.a === A ? p + ":" + q : q + ":" + p; endTm(c.br, x.key); } })); }
+  (it.cb || []).forEach((b, ci) => clsModel(b).matches.filter(mine).forEach(x => out.push({ label: b.name, apply: (c, p, q) => { const bb = c.cb[ci]; bb.res = bb.res || {}; bb.res[x.key] = x.a === A ? p + ":" + q : q + ":" + p; endTm(bb, x.key); } })));
+  return out;
+}
+function admFix(it) {
+  const ids = [...new Set([...it.groups.flatMap(g => g.draw), ...(it.br ? it.br.seeds : []), ...(it.cb || []).flatMap(b => b.seeds)])].sort((a, b) => nmOf(a).localeCompare(nmOf(b), "uk"));
+  const f = ADM.fx || {}, opt = v => `<option value="">— гравець —</option>` + ids.map(i => `<option value="${i}" ${v === i ? "selected" : ""}>${esc(nmOf(i))}</option>`).join("");
+  return `<details class="rd"><summary>Виправити результат за іменами</summary>
+    <p class="note" style="margin:.2rem 0 .4rem">Оберіть двох гравців і рахунок: перше число — для першого гравця. Наприклад «Горбатюк» і «Луценко» з рахунком 3:2 означає, що Горбатюк виграв 3:2.</p>
+    <div class="adm-row"><label>Перший гравець<select id="fx-a">${opt(f.a)}</select></label><label>Другий гравець<select id="fx-b">${opt(f.b)}</select></label></div>
+    <label>Рахунок (перший:другий)<input id="fx-s" value="${esc(f.s || "")}" placeholder="3:2" inputmode="text" autocomplete="off"></label>
+    <p style="margin:.6rem 0 .2rem"><button class="btn" data-act="qfix" type="button" style="border:0;cursor:pointer;font:inherit;font-weight:700">Застосувати</button></p></details>`;
+}
 function admRows(it, g) {
   const dr = g.draw, n = dr.length, N = n % 2 ? n + 1 : n, to = g.to || 3, tms = g.tm || {}, rounds = [];
   const res = Object.assign({}, g.carry || {}, g.res || {});
@@ -1060,7 +1093,7 @@ function admControl(it) {
   return `<h3 style="margin-top:1.2rem">${esc(it.name)} <span class="tag live">● Іде зараз</span>${it.test ? " <span class=\"tag\">пробний</span>" : ""}</h3>
   <p class="note" style="margin-top:0">Натисніть «▶ Старт», коли зустріч починається — на сайті з’явиться секундомір. Потім торкніться рядка й виберіть рахунок: час зупиниться, результат одразу побачать усі (до ~20 с).</p>${playing}
   <div class="adm-tabs">${tabs.map((n, i) => `<button class="chip ${i === ADM.tab ? "on" : ""}" data-act="ctab" data-i="${i}" type="button">${esc(n)}</button>`).join("")}</div>
-  ${body}${admStage2(it)}
+  ${admFix(it)}${body}${admStage2(it)}
   <p style="margin-top:1.4rem"><button class="btn" data-act="finish" type="button" style="border:0;cursor:pointer;font:inherit;font-weight:700">Завершити турнір</button> <button class="chip" data-act="trash" data-id="${it.id}" type="button">У кошик</button></p>`;
 }
 function admRender() { const b = document.getElementById("adm"); if (b) b.innerHTML = admHtml(); }
@@ -1069,6 +1102,7 @@ function admInit() {
   b.innerHTML = admHtml();
   b.addEventListener("input", e => {
     const d = ADM.draft, t = e.target, o = ADM.s2;
+    if (t.id === "fx-a" || t.id === "fx-b" || t.id === "fx-s") { ADM.fx = ADM.fx || {}; ADM.fx[t.id.slice(3)] = t.value; return; }
     if (t.id === "s2-type") { o.type = t.value; admRender(); return; }
     if (t.id === "s2-k") { o.k = +t.value; return; }
     if (t.id === "s2-to") { o.to = +t.value; return; }
@@ -1240,6 +1274,18 @@ function admAct(el) {
   else if (a === "s2cancel") { if (confirm("Скасувати 2-й етап? Його результати буде видалено.")) { const it = admClone(lv); it.groups = it.groups.filter(g => !g.stage); delete it.br; delete it.cb; delete it.s2; ADM.tab = 0; admSave(it); } return; }
   else if (a === "finish") { if (confirm("Завершити турнір? Результати залишаться на сайті, рейтинг уже враховано.")) { const it = admClone(lv); it.status = "done"; admSave(it); } return; }
   else if (a === "reopen") { const it = admClone(LIVE.items.find(i => i.id === el.dataset.id)); it.status = "live"; ADM.tab = 0; admSave(it); return; }
+  else if (a === "qfix") {
+    const A = document.getElementById("fx-a").value, Bp = document.getElementById("fx-b").value, m = document.getElementById("fx-s").value.trim().replace(/[\s.,;\-–]+/g, ":").match(/^(\d+):(\d+)$/);
+    ADM.fx = { a: A, b: Bp, s: document.getElementById("fx-s").value };
+    if (!A || !Bp || A === Bp) ADM.msg = "Виберіть двох різних гравців.";
+    else if (!m || +m[1] === +m[2]) ADM.msg = "Вкажіть рахунок, наприклад 3:2 (перше число — для першого гравця).";
+    else {
+      const found = admFind(lv, A, Bp);
+      if (!found.length) ADM.msg = "Зустріч цих гравців у цьому турнірі не знайдено.";
+      else if (found.length > 1) ADM.msg = "Знайдено кілька зустрічей: " + found.map(f => f.label).join("; ") + ". Виправте потрібну у вкладці вище.";
+      else { const it = admClone(lv); found[0].apply(it, +m[1], +m[2]); ADM.fx = null; const note = "Виправлено: " + nmOf(A) + " " + m[1] + ":" + m[2] + " " + nmOf(Bp) + " (" + found[0].label + ")." + (it.br || it.cb ? " Якщо змінився переможець у сітці, перевірте наступні раунди." : ""); admSave(it); ADM.msg = note; admRender(); return; }
+    }
+  }
   else if (a === "trash") { const it0 = LIVE.items.find(i => i.id === el.dataset.id); if (it0 && confirm("Перенести турнір «" + (it0.name || it0.id) + "» у кошик? Його можна буде відновити.")) { const it = admClone(it0); it.prev = it.status; it.status = "deleted"; it.delAt = nowS(); ADM.tab = 0; admSave(it); } return; }
   else if (a === "restore") { const it0 = LIVE.items.find(i => i.id === el.dataset.id); if (it0) { const it = admClone(it0); it.status = it.prev || "done"; delete it.prev; delete it.delAt; admSave(it); } return; }
   else if (a === "del") { if (confirm("Видалити турнір НАЗАВЖДИ? Відновити його буде неможливо.") && confirm("Ви справді впевнені? Безпечніше використати «У кошик».")) admDelete(el.dataset.id); return; }
