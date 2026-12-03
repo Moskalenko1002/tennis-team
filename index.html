@@ -432,7 +432,7 @@ const DATA = {
     { d: "2026-11-15", a: "buhrinov-m", b: "yeremenko", sa: 3, sb: 1, tid: "t2", t: O }
   ]
 };
-const BUILD = "2026-12-02.1"; /* змінюйте при кожному оновленні: видно внизу головної, щоб розрізняти версії на різних пристроях */
+const BUILD = "2026-12-02.2"; /* змінюйте при кожному оновленні: видно внизу головної, щоб розрізняти версії на різних пристроях */
 const START = 200, K = 32; /* START — стартовий рейтинг, K — наскільки сильно рейтинг змінюється після матчу */
 /* Вклад зустрічі та вага гравця — за українською рейтинговою системою (рахуються окремо, на рейтинг Elo не впливають).
    R0 — внутрішній стартовий рейтинг української шкали для першого турніру клубу, VCAP — максимум ваги за турнір, BCAP — максимум ваги у формулі. */
@@ -606,7 +606,13 @@ function cbHtml(t) {
 }
 function applyLive() {
   DATA.players = BASE.players.slice(); DATA.tournaments = BASE.tournaments.slice(); DATA.matches = BASE.matches.slice();
+  const hiddenAnn = new Set(LIVE.items.filter(x => x.announce && !x.test && x.status !== "deleted").map(x => x.announce));
   LIVE.items.forEach(it => {
+    if (it.status === "up") {
+      if (hiddenAnn.has(it.id) || !it.name || !it.date) return;
+      DATA.tournaments.push({ id: it.id, name: it.name, date: it.date, time: it.time, place: it.place || DATA.club.addr, status: "up", info: esc(it.note != null ? it.note : "Дві ліги: Оранжева та Біла.").replace(/\n/g, "<br>") + '<br>Запис за телефоном:<br><b style="white-space:nowrap">' + esc(DATA.club.phone) + "</b>" });
+      return;
+    }
     if (it.status === "test" || it.status === "deleted" || !it.groups || (it.test && !ADM.key)) return;
     (it.players || []).forEach(p => { if (!DATA.players.some(x => x.id === p.id)) DATA.players.push({ id: p.id, name: p.name, photo: "photos/" + p.id + ".jpg", group: it.groups[0] ? it.groups[0].name : O, born: p.born || undefined }); });
     if (it.announce && !it.test) DATA.tournaments = DATA.tournaments.filter(t => t.id !== it.announce);
@@ -951,17 +957,34 @@ function admHtml() {
   const pend = Object.keys(SYNC.pending).length, sync = SYNC.err ? `<p class="adm-msg" style="border-color:#D64545" role="alert">⚠ Не збережено на сервері: ${esc(SYNC.err)}. ${SYNC.fatal ? "Перевірте ключ угорі й натисніть «Повторити»." : "Повторюю автоматично."} <button class="chip" data-act="retry" type="button">Повторити</button></p>` : pend ? `<p class="adm-msg" role="status">Збереження…</p>` : SYNC.ok ? `<p class="adm-msg" role="status">Збережено ✓</p>` : "";
   const msg = sync + (ADM.msg ? `<p class="adm-msg" role="status">${esc(ADM.msg)}</p>` : "") + (ADM.diag ? `<pre class="su-msg">${esc(ADM.diag)}</pre>` : "");
   const cnt = `<details class="rd"><summary>Лічильники сайту</summary><p class="note" style="margin:.2rem 0 .6rem">Матчів у базі сайту: <b>${BASE.matches.length}</b><br>З турнірів наживо (бачать усі): <b>${DATA.matches.filter(m => !m.carry && LIVE.items.some(i => i.id === m.tid && !i.test)).length}</b><br>З пробних (бачите лише ви): <b>${DATA.matches.filter(m => !m.carry && LIVE.items.some(i => i.id === m.tid && i.test)).length}</b><br>На головній у плитці «матчів»: <b>${DATA.matches.filter(m => !m.carry).length}</b></p></details>`;
-  const lv = admLive(), bk = admBackups();
+  const lv = admLive(), bk = admBackups() + admAnn();
   if (lv) return keyBox + msg + cnt + bk + admControl(lv) + admAllList();
   if (!ADM.draft) { ADM.draft = admNewDraft(); ADM.gi = 0; }
   return keyBox + msg + cnt + bk + admStart() + admAllList();
 }
+function admNewAnn() {
+  const next = Math.max(0, ...DATA.tournaments.map(tnum)) + 1, d = new Date();
+  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); /* найближча субота */
+  return { name: "TT Open #" + next, date: d.toLocaleDateString("sv-SE"), time: "12:00", place: DATA.club.addr, note: "Дві ліги: Оранжева та Біла." };
+}
+function admAnn() {
+  if (!ADM.ann) ADM.ann = admNewAnn();
+  const a = ADM.ann;
+  return `<details class="rd" ${ADM.annOpen ? "open" : ""}><summary>Анонси турнірів: створити</summary>
+    <p class="note" style="margin:.2rem 0 .4rem">Анонс з’явиться на головній і в розділі «Турніри» протягом ~30 секунд. Потім його можна змінити чи прибрати у списку «Усі турніри на сервері» внизу.</p>
+    <label>Назва<input id="an-name" value="${esc(a.name)}"></label>
+    <div class="adm-row"><label>Дата<input id="an-date" type="date" value="${a.date}"></label><label>Час<input id="an-time" type="time" value="${a.time}"></label></div>
+    <label>Місце<input id="an-place" value="${esc(a.place)}"></label>
+    <label>Додатковий текст (необов’язково)<textarea id="an-note" rows="2">${esc(a.note)}</textarea></label>
+    <p class="note" style="margin:.4rem 0">Нижче автоматично додається «Запис за телефоном» з номером клубу.</p>
+    <p style="margin:.6rem 0"><button class="btn" data-act="annsave" type="button" style="border:0;cursor:pointer;font:inherit;font-weight:700">Опублікувати анонс</button></p></details>`;
+}
 function admAllList() {
   const act = LIVE.items.filter(i => i.status !== "deleted"), tr = LIVE.items.filter(i => i.status === "deleted");
   const nm = i => esc(i.name || i.id) + " · " + (i.date ? sd(i.date) : ""), dup = i => act.some(x => x !== i && x.date === i.date && x.groups && i.groups && x.groups[0] && i.groups[0] && JSON.stringify(x.groups[0].draw) === JSON.stringify(i.groups[0].draw));
-  const editForm = i => ADM.edit === i.id ? `<div class="adm-edit"><div class="adm-row"><label>Назва<input id="ed-name" value="${esc(i.name || "")}"></label><label>Дата<input id="ed-date" type="date" value="${i.date || ""}"></label></div><label>Час<input id="ed-time" type="time" value="${i.time || ""}"></label><p style="margin:.6rem 0"><button class="btn" data-act="editsave" data-id="${i.id}" type="button" style="border:0;cursor:pointer;font:inherit;font-weight:700">Зберегти</button> <button class="chip" data-act="editcancel" type="button">Скасувати</button></p></div>` : "";
+  const editForm = i => ADM.edit === i.id ? `<div class="adm-edit"><div class="adm-row"><label>Назва<input id="ed-name" value="${esc(i.name || "")}"></label><label>Дата<input id="ed-date" type="date" value="${i.date || ""}"></label></div><label>Час<input id="ed-time" type="time" value="${i.time || ""}"></label>${i.status === "up" ? `<label>Місце<input id="ed-place" value="${esc(i.place || "")}"></label><label>Додатковий текст<textarea id="ed-note" rows="2">${esc(i.note || "")}</textarea></label>` : ""}<p style="margin:.6rem 0"><button class="btn" data-act="editsave" data-id="${i.id}" type="button" style="border:0;cursor:pointer;font:inherit;font-weight:700">Зберегти</button> <button class="chip" data-act="editcancel" type="button">Скасувати</button></p></div>` : "";
   let h = "";
-  if (act.length) h += `<h3 style="margin-top:1.8rem">Усі турніри на сервері</h3><p class="note" style="margin-top:0">«У кошик» ховає турнір з сайту, але його можна відновити.</p>${act.map(i => `<div class="rr"><span>${nm(i)} · ${i.status === "live" ? "іде" : i.status === "done" ? "завершено" : esc(i.status || "?")}${i.test ? " · пробний" : ""}${dup(i) ? " · <b>можливий дубль</b>" : ""}</span><span><button class="chip" data-act="edit" data-id="${i.id}" type="button">Змінити</button> ${i.status === "done" ? `<button class="chip" data-act="reopen" data-id="${i.id}" type="button">Відкрити</button> ` : ""}<button class="chip" data-act="trash" data-id="${i.id}" type="button">У кошик</button></span></div>${editForm(i)}`).join("")}`;
+  if (act.length) h += `<h3 style="margin-top:1.8rem">Усі турніри на сервері</h3><p class="note" style="margin-top:0">«У кошик» ховає турнір з сайту, але його можна відновити.</p>${act.map(i => `<div class="rr"><span>${nm(i)} · ${i.status === "live" ? "іде" : i.status === "done" ? "завершено" : i.status === "up" ? "анонс" : esc(i.status || "?")}${i.test ? " · пробний" : ""}${dup(i) ? " · <b>можливий дубль</b>" : ""}</span><span><button class="chip" data-act="edit" data-id="${i.id}" type="button">Змінити</button> ${i.status === "done" ? `<button class="chip" data-act="reopen" data-id="${i.id}" type="button">Відкрити</button> ` : ""}<button class="chip" data-act="trash" data-id="${i.id}" type="button">У кошик</button></span></div>${editForm(i)}`).join("")}`;
   if (tr.length) h += `<h3 style="margin-top:1.8rem">Кошик</h3>${tr.map(i => `<div class="rr"><span>${nm(i)}</span><span><button class="chip" data-act="restore" data-id="${i.id}" type="button">Відновити</button> <button class="chip" data-act="del" data-id="${i.id}" type="button">Видалити назавжди</button></span></div>`).join("")}`;
   return h;
 }
@@ -984,7 +1007,7 @@ function admDone() {
 }
 function admStart() {
   if (ADM.gi >= ADM.draft.groups.length) ADM.gi = 0;
-  const d = ADM.draft, ups = BASE.tournaments.filter(t => t.status === "up" && t.date >= ASOF), g = d.groups[ADM.gi] || d.groups[0], all = admAll().concat(d.players);
+  const d = ADM.draft, ups = upcoming(), g = d.groups[ADM.gi] || d.groups[0], all = admAll().concat(d.players);
   return `<h3 style="margin-top:1.2rem">Почати турнір</h3>
   <label>Анонсований турнір<select id="ad-ann"><option value="">— інший —</option>${ups.map(t => `<option value="${t.id}" ${d.announce === t.id ? "selected" : ""}>${esc(t.name)} · ${sd(t.date)}</option>`).join("")}</select></label>
   <label>Назва<input id="ad-name" value="${esc(d.name)}" placeholder="TT Open #3"></label>
@@ -1105,6 +1128,7 @@ function admInit() {
   b.innerHTML = admHtml();
   b.addEventListener("input", e => {
     const d = ADM.draft, t = e.target, o = ADM.s2;
+    if (t.id.startsWith("an-")) { ADM.ann = ADM.ann || admNewAnn(); ADM.ann[t.id.slice(3)] = t.value; ADM.annOpen = true; return; }
     if (t.id === "fx-a" || t.id === "fx-b" || t.id === "fx-s") { ADM.fx = ADM.fx || {}; ADM.fx[t.id.slice(3)] = t.value; return; }
     if (t.id === "s2-type") { o.type = t.value; admRender(); return; }
     if (t.id === "s2-k") { o.k = +t.value; return; }
@@ -1117,7 +1141,7 @@ function admInit() {
     else if (t.id === "ad-test") d.test = t.checked;
     else if (t.id === "ad-gname") d.groups[ADM.gi].name = t.value;
     else if (t.id === "ad-to") d.groups[ADM.gi].to = +t.value;
-    else if (t.id === "ad-ann") { d.announce = t.value; const a = BASE.tournaments.find(x => x.id === t.value); if (a) { d.name = a.name; d.date = a.date; d.time = a.time || d.time; } admRender(); }
+    else if (t.id === "ad-ann") { d.announce = t.value; const a = DATA.tournaments.find(x => x.id === t.value); if (a) { d.name = a.name; d.date = a.date; d.time = a.time || d.time; } admRender(); }
   });
   b.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el) admAct(el); });
 }
@@ -1289,13 +1313,23 @@ function admAct(el) {
       else { const it = admClone(lv); found[0].apply(it, +m[1], +m[2]); ADM.fx = null; const note = "Виправлено: " + nmOf(A) + " " + m[1] + ":" + m[2] + " " + nmOf(Bp) + " (" + found[0].label + ")." + (it.br || it.cb ? " Якщо змінився переможець у сітці, перевірте наступні раунди." : ""); admSave(it); ADM.msg = note; admRender(); return; }
     }
   }
+  else if (a === "annsave") {
+    const a0 = ADM.ann || admNewAnn();
+    if (!a0.name.trim() || !a0.date) ADM.msg = "Вкажіть назву й дату анонсу.";
+    else {
+      let id = "A" + a0.date.replace(/-/g, ""); while (LIVE.items.some(i => i.id === id)) id += "x";
+      ADM.ann = null; ADM.annOpen = false;
+      admSave({ id, name: a0.name.trim(), date: a0.date, time: a0.time, place: a0.place.trim(), note: a0.note.trim(), status: "up" });
+      ADM.msg = "Анонс «" + a0.name.trim() + "» опубліковано."; admRender(); return;
+    }
+  }
   else if (a === "edit") { ADM.edit = ADM.edit === el.dataset.id ? null : el.dataset.id; ADM.msg = ""; }
   else if (a === "editcancel") { ADM.edit = null; }
   else if (a === "editsave") {
     const it0 = LIVE.items.find(i => i.id === el.dataset.id), nm = document.getElementById("ed-name").value.trim(), dt = document.getElementById("ed-date").value, tmv = document.getElementById("ed-time").value;
     if (!it0) { ADM.edit = null; }
     else if (!nm || !dt) ADM.msg = "Вкажіть назву й дату.";
-    else { const it = admClone(it0); it.name = nm; it.date = dt; it.time = tmv || it.time; ADM.edit = null; admSave(it); ADM.msg = "Змінено: «" + nm + "», " + sd(dt) + ". Рейтинг перераховано за новою датою."; admRender(); return; }
+    else { const it = admClone(it0); it.name = nm; it.date = dt; it.time = tmv || it.time; if (it.status === "up") { it.place = document.getElementById("ed-place").value.trim(); it.note = document.getElementById("ed-note").value.trim(); } ADM.edit = null; admSave(it); ADM.msg = "Змінено: «" + nm + "», " + sd(dt) + ". Рейтинг перераховано за новою датою."; admRender(); return; }
   }
   else if (a === "trash") { const it0 = LIVE.items.find(i => i.id === el.dataset.id); if (it0 && confirm("Перенести турнір «" + (it0.name || it0.id) + "» у кошик? Його можна буде відновити.")) { const it = admClone(it0); it.prev = it.status; it.status = "deleted"; it.delAt = nowS(); ADM.tab = 0; admSave(it); } return; }
   else if (a === "restore") { const it0 = LIVE.items.find(i => i.id === el.dataset.id); if (it0) { const it = admClone(it0); it.status = it.prev || "done"; delete it.prev; delete it.delAt; admSave(it); } return; }
