@@ -432,7 +432,8 @@ const DATA = {
     { d: "2026-11-15", a: "buhrinov-m", b: "yeremenko", sa: 3, sb: 1, tid: "t2", t: O }
   ]
 };
-const BUILD = "2026-12-02.2"; /* змінюйте при кожному оновленні: видно внизу головної, щоб розрізняти версії на різних пристроях */
+const BUILD = "2026-12-13.1"; /* змінюйте при кожному оновленні: видно внизу головної, щоб розрізняти версії на різних пристроях */
+const MIN_R = 0; /* нижня межа рейтингу: рейтинг не може бути від’ємним */
 const START = 200, K = 32; /* START — стартовий рейтинг, K — наскільки сильно рейтинг змінюється після матчу */
 /* Вклад зустрічі та вага гравця — за українською рейтинговою системою (рахуються окремо, на рейтинг Elo не впливають).
    R0 — внутрішній стартовий рейтинг української шкали для першого турніру клубу, VCAP — максимум ваги за турнір, BCAP — максимум ваги у формулі. */
@@ -484,7 +485,7 @@ function calcTournament(t) {
     pw[W] += c; ls[L] += c; VK.set(m, c);
   });
   ids.forEach(i => {
-    const nb = B[i] + Math.min(pw[i] + ls[i], UR.VCAP), nr = nb > 0 ? R[i] + (pw[i] - ls[i]) * 10 / Math.min(nb, UR.BCAP) : R[i];
+    const nb = B[i] + Math.min(pw[i] + ls[i], UR.VCAP), nr = Math.max(0, nb > 0 ? R[i] + (pw[i] - ls[i]) * 10 / Math.min(nb, UR.BCAP) : R[i]);
     S[i] = { r: nr, b: nb };
   });
 }
@@ -501,10 +502,11 @@ EV.forEach(e => e.m ? Object.values(S).forEach(q => { q.b = decay(q.b); }) : cal
 P = Object.fromEntries(DATA.players.map(p => [p.id, { ...p, r: START, rh: [START], b: S[p.id] ? S[p.id].b : 0, w: 0, l: 0, h: [] }]));
 [...DATA.matches].filter(m => !m.carry).sort((x, y) => x.d.localeCompare(y.d) || rdOf(x) - rdOf(y)).forEach(m => {
   const rd = rdOf(m), a = P[m.a], b = P[m.b], ea = 1 / (1 + Math.pow(10, (b.r - a.r) / 400)), s = m.sa > m.sb ? 1 : 0;
-  const dl = K * (s - ea); a.r += dl; b.r -= dl; a.rh.push(a.r); b.rh.push(b.r);
+  const dl = K * (s - ea), na = Math.max(MIN_R, a.r + dl), nb = Math.max(MIN_R, b.r - dl), da = na - a.r, db = nb - b.r;
+  a.r = na; b.r = nb; a.rh.push(na); b.rh.push(nb);
   (s ? (a.w++, b.l++) : (b.w++, a.l++));
-  a.h.push({ d: m.d, o: b.id, f: m.sa, g: m.sb, win: !!s, dr: dl, vk: (VK.get(m) || 0) * (s ? 1 : -1), tid: m.tid, rd });
-  b.h.push({ d: m.d, o: a.id, f: m.sb, g: m.sa, win: !s, dr: -dl, vk: (VK.get(m) || 0) * (s ? -1 : 1), tid: m.tid, rd });
+  a.h.push({ d: m.d, o: b.id, f: m.sa, g: m.sb, win: !!s, dr: da, vk: (VK.get(m) || 0) * (s ? 1 : -1), tid: m.tid, rd });
+  b.h.push({ d: m.d, o: a.id, f: m.sb, g: m.sa, win: !s, dr: db, vk: (VK.get(m) || 0) * (s ? -1 : 1), tid: m.tid, rd });
 });
 ranked = Object.values(P).sort((x, y) => y.r - x.r);
 }
